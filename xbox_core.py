@@ -305,7 +305,6 @@ def xbox_check_account(email, password, proxy=None):
             hmc = 'product_minecraft' in mce
             if not hmc and full.get('has_minecraft_title'): hmc = True
 
-            # HIT PLAY.XBOX.COM FOR COOKIES BEFORE CLOSING
             cookies_json = ""
             if hgp:
                 try:
