@@ -311,24 +311,10 @@ async def on_document(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return
 
     async with stats_lock: stats["files_received"] += 1
-    
-    # SPLIT THE FILE SO ALL 5 WORKERS RUN AT THE SAME TIME
-    chunk_size = max(1, len(clean_combos) // config.WORKERS)
-    part_num = 1
-    for i in range(0, len(clean_combos), chunk_size):
-        chunk = clean_combos[i:i+chunk_size]
-        # Prevent over-splitting the last chunk if it's tiny
-        if len(chunk) < 5 and part_num > 1:
-            chunk = clean_combos[i-chunk_size:] # merge with previous
-            part_num -= 1
-        
-        part_name = f"{doc.file_name} (Part {part_num})"
-        await file_queue.put((part_name, chunk))
-        part_num += 1
-
+    await file_queue.put((doc.file_name, clean_combos))
     await update.message.reply_text(
         f"Queued {doc.file_name} — {len(clean_combos)} valid combos "
-        f"(split into {part_num-1} parts for parallel checking) "
+        f"(filtered from {len(raw_combos)} raw) "
         f"(queue {file_queue.qsize()}/{config.STACK_LIMIT})"
     )
 
