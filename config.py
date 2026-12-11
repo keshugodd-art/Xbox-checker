@@ -39,4 +39,5 @@ ALLOWED_DOMAINS = {
     "outlook.sk","windowslive.com",
 }
 
-FORWARD_KINDS = {"gamepass", "minecraft", "gscore"}
+# ONLY Game Pass forwarded
+FORWARD_KINDS = {"gamepass"}
