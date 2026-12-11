@@ -1,28 +1,23 @@
 # config.py
 import os
 
-# --- Bot 1: receives files from owner, runs checks ---
 BOT_TOKEN      = os.getenv("BOT_TOKEN",      "9166293038:AAGI2NwTXVwTX-7Ndu7dQCOtHTzkLxabd4M")
 OWNER_ID       = int(os.getenv("OWNER_ID",   "8627710307"))
 
-# --- Bot 2: forwards hits ---
 FORWARD_TOKEN  = os.getenv("FORWARD_TOKEN",  "8872438487:AAFg07ppOLktJGaKYXiY-niJgV-KPV7T5zE")
 FORWARD_CHAT   = int(os.getenv("FORWARD_CHAT", "8627710307"))
 
-# --- API creds (kept for future use / parity) ---
 TG_API_ID      = int(os.getenv("TG_API_ID",  "37897922"))
 TG_API_HASH    = os.getenv("TG_API_HASH",    "6761ebe743a7389115a99af249cbbae6")
 
-# --- Runtime ---
-STACK_LIMIT    = 40          # queued files
-WORKERS        = 5           # "5 containers"
-THREADS_PER_W  = 30          # threadpool per container
-BATCH_LINES    = 15          # flush monitor batch at 15 lines
-BATCH_SECONDS  = 8           # or flush every 8s
-SEND_JITTER    = (0.15, 0.45)  # random sleep between TG sends
+STACK_LIMIT    = 40
+WORKERS        = 5
+THREADS_PER_W  = 30
+BATCH_LINES    = 15
+BATCH_SECONDS  = 8
+SEND_JITTER    = (0.15, 0.45)
 SEND_RETRY_MAX = 4
 
-# --- Domains accepted (whole-file reject if any combo fails) ---
 ALLOWED_DOMAINS = {
     "hotmail.be","hotmail.ca","hotmail.cl","hotmail.co.id","hotmail.co.il",
     "hotmail.co.in","hotmail.co.jp","hotmail.co.kr","hotmail.co.th","hotmail.co.uk",
@@ -44,5 +39,4 @@ ALLOWED_DOMAINS = {
     "outlook.sk","windowslive.com",
 }
 
-# Hit types we forward (valid-xbox-only = ignored per request)
 FORWARD_KINDS = {"gamepass", "minecraft", "gscore"}
